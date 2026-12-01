@@ -3180,7 +3180,58 @@ function hasQtyOpsOnPlatform(plat, sym){
  * - Plataformas con ops que sí tienen qty → usan esa qty
  * - El resto del balance global se reparte por MXN invertido entre las que no tienen qty
  * (evita mandar todo a Binance cuando Ledger no guardó cantidad)
+ * - Los pesos salen de un recorrido cronológico con piso en 0
+ * (ver qtyRunningByPlatform): un retiro nunca deja una plataforma
+ * en negativo ni "se come" las compras posteriores de esa plataforma.
  */
+/**
+ * Cantidades por plataforma recorriendo las ops en orden cronológico.
+ * Un retiro/venta/comisión nunca deja una plataforma en negativo: si una
+ * plataforma retira más de lo que sus ops con cantidad suman, es porque
+ * compras anteriores no guardaron cantidad; el piso en 0 evita que ese
+ * retiro "se coma" las compras posteriores de esa plataforma.
+ * Sin excursiones negativas coincide con el neto simple de qtyByPlatformFromOps.
+ */
+function qtyRunningByPlatform(sym){
+  const s=String(sym||'').toUpperCase();
+  const run={};
+  const ops=(data||[]).filter(op=>{
+    const type=op.type||'';
+    if(type==='Conversión'){
+      const pair=parseConvertPair(op.coinFrom||op.coinTo?{coinFrom:op.coinFrom,coinTo:op.coinTo}:op.coin);
+      const from=(op.coinFrom||pair?.from||'').toUpperCase();
+      const to=(op.coinTo||pair?.to||'').toUpperCase();
+      return from===s || to===s;
+    }
+    return String(op.coin||'').toUpperCase()===s;
+  });
+  const sorted=ops.map((op,i)=>({op,i})).sort((a,b)=>{
+    const da=new Date(a.op.date||0).getTime();
+    const db=new Date(b.op.date||0).getTime();
+    const na=isNaN(da)?0:da, nb=isNaN(db)?0:db;
+    if(na!==nb) return na-nb;
+    return a.i-b.i;
+  }).map(x=>x.op);
+  sorted.forEach(op=>{
+    const plat=String(op.platform||'binance').toLowerCase();
+    const type=op.type||'';
+    if(type==='Conversión'){
+      const pair=parseConvertPair(op.coinFrom||op.coinTo?{coinFrom:op.coinFrom,coinTo:op.coinTo}:op.coin);
+      const from=(op.coinFrom||pair?.from||'').toUpperCase();
+      const to=(op.coinTo||pair?.to||'').toUpperCase();
+      const qFrom=Number(op.qty)||0;
+      const qTo=Number(op.qtyTo)||0;
+      if(from===s && qFrom>0) run[plat]=Math.max(0,(run[plat]||0)-qFrom);
+      if(to===s && qTo>0) run[plat]=(run[plat]||0)+qTo;
+      return;
+    }
+    const q=Number(op.qty)||0;
+    if(!(q>0)) return;
+    if(['Compra','Depósito','Staking'].includes(type)) run[plat]=(run[plat]||0)+q;
+    else if(['Venta','Retiro','Comisión'].includes(type)) run[plat]=Math.max(0,(run[plat]||0)-q);
+  });
+  return run;
+}
 function qtyHeldByPlatformForSymbol(sym){
   const s=String(sym||'').toUpperCase();
   const qtyMap=qtyByPlatformFromOps();
@@ -3213,11 +3264,16 @@ function qtyHeldByPlatformForSymbol(sym){
 
   // Cantidad = total en todas las plataformas.
   // Las ops solo definen el peso de cada wallet (no “comerse” Ledger).
+  // Pesos del recorrido cronológico con piso en 0: sin excursiones
+  // negativas coincide con el neto simple; con un retiro mayor que las
+  // compras con cantidad, la plataforma queda en 0 en ese momento en
+  // lugar de quedar en negativo y comerse compras posteriores.
   if(qtyPlats.length){
+    const runMap=qtyRunningByPlatform(s);
     const weights={};
     let weightSum=0;
     qtyPlats.forEach(p=>{
-      const w=Math.max(0, Number(qtyMap[p]?.[s])||0);
+      const w=Math.max(0, Number(runMap[p])||0);
       weights[p]=w;
       weightSum+=w;
     });
