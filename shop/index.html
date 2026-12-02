@@ -5222,7 +5222,7 @@
       }
       picker.innerHTML = articles.map((a) => {
         const added = ids.has(a.id) ? " added" : "";
-        const exhausted = (Number(a.stock) || 0) <= 0 && !ids.has(a.id);
+        const exhausted = stockAvailableFor(a.id) <= 0 && !ids.has(a.id);
         const disabled = exhausted ? " disabled" : "";
         const cls = exhausted ? " out-of-stock" : "";
         const stockText = exhausted ? '<small>Agotado</small>' : "";
@@ -5230,9 +5230,18 @@
       }).join("");
     }
 
+    // Cantidades ya comprometidas por el registro que se está editando
+    // (venta o entrega realizada). Al editar, esas unidades ya se
+    // descontaron del catálogo, así que vuelven a contar como
+    // disponibles: sin esto, editar una venta era imposible cuando
+    // el artículo quedaba en 0.
+    let stockBaselineItems = [];
+    function stockBaselineQty(id) {
+      return (stockBaselineItems || []).reduce((acc, it) => acc + (String(it.id) === String(id) ? Math.max(0, Number(it.qty) || 0) : 0), 0);
+    }
     function stockAvailableFor(id) {
       const art = articles.find((a) => String(a.id) === String(id));
-      return Math.max(0, Number(art && art.stock) || 0);
+      return Math.max(0, (Number(art && art.stock) || 0) + stockBaselineQty(id));
     }
     function applyQtyStockWarning(inp) {
       if (!inp) return false;
@@ -5285,7 +5294,7 @@
         const fields = withPrice
           ? `<div class="deliv-sel-fields">
               <label>
-                <span class="deliv-qty-label-row"><span>Cantidad</span><small class="deliv-stock-note">Unidades disponibles: ${Math.max(0, Number((articles.find(a => String(a.id) === String(it.id)) || {}).stock) || 0)}</small></span>
+                <span class="deliv-qty-label-row"><span>Cantidad</span><small class="deliv-stock-note">Unidades disponibles: ${stockAvailableFor(it.id)}</small></span>
                 <div class="deliv-sel-qty-wrap">
                   <input type="number" min="1" step="1" value="${it.qty}" data-item-qty="${escapeHtml(it.id)}" />
                   <small class="deliv-stock-warning" hidden></small>
@@ -5295,7 +5304,7 @@
             </div>`
           : `<div class="deliv-sel-fields">
               <label>
-                <span class="deliv-qty-label-row"><span>Cantidad</span><small class="deliv-stock-note">Unidades disponibles: ${Math.max(0, Number((articles.find(a => String(a.id) === String(it.id)) || {}).stock) || 0)}</small></span>
+                <span class="deliv-qty-label-row"><span>Cantidad</span><small class="deliv-stock-note">Unidades disponibles: ${stockAvailableFor(it.id)}</small></span>
                 <div class="deliv-sel-qty-wrap">
                   <input type="number" min="1" step="1" value="${it.qty}" data-item-qty="${escapeHtml(it.id)}" />
                   <small class="deliv-stock-warning" hidden></small>
@@ -5609,6 +5618,7 @@
       delivLat = null;
       delivLng = null;
       delivItems = [];
+      stockBaselineItems = [];
       del.form.reset();
       if (!row) setTodayDeliveryDate();
       if (del.paymentMethod) del.paymentMethod.value = "none";
@@ -5639,6 +5649,9 @@
         if (del.time) del.time.value = normalizeTime(row.time) || "";
         if (del.date) del.date.value = normalizeDate(row.date) || "";
         delivItems = normalizeDeliveryItems(row.items);
+        // Solo una entrega realizada ya descontó stock: sus unidades
+        // cuentan como disponibles al editar. En pendiente no se tocó nada.
+        stockBaselineItems = row.status === "done" ? normalizeDeliveryItems(row.items) : [];
         const payment = normalizeDeliveryPayment(row.payment || row.items);
         if (del.paymentMethod) del.paymentMethod.value = payment.method;
         if (del.transferStatus) del.transferStatus.value = payment.transferStatus;
@@ -5668,6 +5681,7 @@
     }
 
     function closeDelivForm() {
+      stockBaselineItems = [];
       del.overlay.classList.remove("open");
     }
 
@@ -6830,6 +6844,9 @@
     }
     function openSaleForm(row) {
       saleFormItems = row ? normalizeLineItems(row.items, true) : [];
+      // Las unidades de esta venta ya se descontaron del catálogo al
+      // crearla: al editar cuentan como disponibles.
+      stockBaselineItems = row ? normalizeLineItems(row.items, true) : [];
       saleEls.form.reset();
       saleEls.editId.value = row ? row.id : "";
       saleEls.title.textContent = row ? "Editar venta" : "Nueva venta";
@@ -6850,7 +6867,7 @@
       saleEls.overlay.classList.add("open");
       renderSaleItemsUI();
     }
-    function closeSaleForm() { saleEls.overlay.classList.remove("open"); }
+    function closeSaleForm() { stockBaselineItems = []; saleEls.overlay.classList.remove("open"); }
 
     if (del.btnAddSale) {
       del.btnAddSale.addEventListener("click", () => {
@@ -6919,7 +6936,7 @@
         if (saleFormItems.some((x) => x.id === id)) return;
         const art = articles.find((a) => a.id === id);
         if (!art) return;
-        if ((Number(art.stock) || 0) <= 0) return;
+        if (stockAvailableFor(id) <= 0) return;
         saleFormItems.push({ id: art.id, name: art.name, photo_url: art.photo_url || null, qty: 1, price: Number(art.price) || 0, cost: Number.isFinite(Number(art.purchase_price)) && Number(art.purchase_price) >= 0 ? Number(art.purchase_price) : undefined });
         renderSaleItemsUI();
       });
