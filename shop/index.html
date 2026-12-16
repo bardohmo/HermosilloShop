@@ -2002,7 +2002,7 @@
               <label><span>Precio de venta</span><input type="number" id="incomingPrice" min="0" step="0.01" /></label>
             </div>
             <div id="incomingCategoriesWrap" class="article-categories-editor">
-              <span style="font-size:0.85rem;color:var(--muted)"><strong style="color:var(--text)">Categorías</strong></span>
+              <span style="font-size:0.85rem;color:var(--muted)"><strong style="color:var(--text)">Categorías *</strong></span>
               <div id="incomingCategories" class="article-category-checks"></div>
             </div>
             <div>
@@ -2024,7 +2024,7 @@
             <label><span>Costo por unidad</span><input type="number" id="incomingExistCost" min="0" step="0.01" /></label>
           </div>
           <div class="row-2">
-            <label><span>Cantidad</span><input type="number" id="incomingQty" min="1" step="1" value="1" required /></label>
+            <label><span>Cantidad *</span><input type="number" id="incomingQty" min="1" step="1" placeholder="Escribe Cantidad" inputmode="numeric" required /></label>
             <label><span>Fecha</span><input type="date" id="incomingDate" required /></label>
           </div>
           <label><span>Hora</span><input type="time" id="incomingTime" required /></label>
@@ -7723,7 +7723,7 @@
     if($("incomingPrice")) $("incomingPrice").value="";
     if($("incomingNewCost")) $("incomingNewCost").value="";
     if($("incomingExistCost")) $("incomingExistCost").value="";
-    if($("incomingQty")) $("incomingQty").value="1";
+    if($("incomingQty")) $("incomingQty").value="";
     if($("incomingDate")) $("incomingDate").value=n.date;
     if($("incomingTime")) $("incomingTime").value=n.time;
     if($("incomingPending")) $("incomingPending").checked=false;
@@ -7757,11 +7757,12 @@
     e.preventDefault();
     if(typeof requireEdit==="function"&&!requireEdit()) return;
     const mode=$("incomingMode")?.value||"new";
-    const qty=Math.max(1, Math.floor(Number($("incomingQty")?.value)||0));
+    const qtyRaw=String($("incomingQty")?.value||"").trim();
+    const qty=Math.floor(Number(qtyRaw));
     const date=$("incomingDate")?.value||"";
     const time=$("incomingTime")?.value||"";
+    if(!qtyRaw||!Number.isFinite(qty)||qty<1){ if(typeof toast==="function") toast("Escribe la cantidad de artículos"); $("incomingQty")?.focus(); return; }
     if(!date||!time){ if(typeof toast==="function") toast("Completa fecha y hora"); return; }
-    if(!(qty>0)){ if(typeof toast==="function") toast("Cantidad inválida"); return; }
     try{
       if(mode==="new"){
         const name=($("incomingName")?.value||"").trim();
@@ -7773,6 +7774,7 @@
         if(typeof window.createIncomingArticle!=="function") throw new Error("No se pudo crear el artículo");
         const pending=!!$("incomingPending")?.checked;
         const categories=typeof window.getSelectedArticleCategories==="function"?window.getSelectedArticleCategories("incomingCategories"):[];
+        if(!categories.length){ if(typeof toast==="function") toast("Selecciona al menos una categoría"); $("incomingCategoriesWrap")?.scrollIntoView({behavior:"smooth",block:"center"}); return; }
         const art=await window.createIncomingArticle({name, price, purchase_price:unitCost, photoDataUrl:incomingPhotoDataUrl, stock: pending?0:qty, categories});
         pushPending(art, qty, unitCost, date, time, pending);
       } else {
