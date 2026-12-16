@@ -7780,29 +7780,44 @@
     const qty=Math.floor(Number(qtyRaw));
     const date=$("incomingDate")?.value||"";
     const time=$("incomingTime")?.value||"";
-    if(!qtyRaw||!Number.isFinite(qty)||qty<1){ if(typeof toast==="function") toast("Escribe la cantidad de artículos"); refreshIncomingMissing(); $("incomingQty")?.focus(); return; }
-    if(!date||!time){ if(typeof toast==="function") toast("Completa fecha y hora"); markMissing($("incomingDate"), !date); markMissing($("incomingTime"), !time); return; }
+    const pending=!!$("incomingPending")?.checked;
+    // Revisar todos los campos obligatorios y marcarlos al mismo tiempo
+    const missing=[];
+    const check=(id, ok)=>{ markMissing($(id), !ok); if(!ok) missing.push(id); };
+    let name="", price=NaN, unitCost=NaN, categories=[], art=null;
+    if(mode==="new"){
+      name=($("incomingName")?.value||"").trim();
+      const costRaw=String($("incomingNewCost")?.value||"").trim();
+      const priceRaw=String($("incomingPrice")?.value||"").trim();
+      unitCost=Number(costRaw); price=Number(priceRaw);
+      categories=typeof window.getSelectedArticleCategories==="function"?window.getSelectedArticleCategories("incomingCategories"):[];
+      check("incomingName", !!name);
+      check("incomingNewCost", !!costRaw && Number.isFinite(unitCost) && unitCost>=0);
+      check("incomingPrice", !!priceRaw && Number.isFinite(price) && price>=0);
+      check("incomingCategories", categories.length>0);
+    } else {
+      const id=$("incomingArticle")?.value||"";
+      art=(Array.isArray(window.articles)?window.articles:[]).find(a=>String(a.id)===String(id))||null;
+      const costRaw=String($("incomingExistCost")?.value||"").trim();
+      unitCost=Number(costRaw);
+      check("incomingArticlePicker", !!art);
+      check("incomingExistCost", !!costRaw && Number.isFinite(unitCost) && unitCost>=0);
+    }
+    check("incomingQty", !!qtyRaw && Number.isFinite(qty) && qty>=1);
+    check("incomingDate", !!date);
+    check("incomingTime", !!time);
+    if(missing.length){
+      if(typeof toast==="function") toast("Completa los campos marcados en rojo");
+      const first=$(missing[0]);
+      if(first){ first.scrollIntoView({behavior:"smooth",block:"center"}); if(typeof first.focus==="function") first.focus({preventScroll:true}); }
+      return;
+    }
     try{
       if(mode==="new"){
-        const name=($("incomingName")?.value||"").trim();
-        const price=Number($("incomingPrice")?.value);
-        const unitCost=Number($("incomingNewCost")?.value);
-        if(!name){ if(typeof toast==="function") toast("Escribe el nombre"); markMissing($("incomingName"), true); $("incomingName")?.focus(); return; }
-        if(!Number.isFinite(price)||price<0){ if(typeof toast==="function") toast("Precio de venta inválido"); markMissing($("incomingPrice"), true); $("incomingPrice")?.focus(); return; }
-        if(!Number.isFinite(unitCost)||unitCost<0){ if(typeof toast==="function") toast("Costo inválido"); markMissing($("incomingNewCost"), true); $("incomingNewCost")?.focus(); return; }
         if(typeof window.createIncomingArticle!=="function") throw new Error("No se pudo crear el artículo");
-        const pending=!!$("incomingPending")?.checked;
-        const categories=typeof window.getSelectedArticleCategories==="function"?window.getSelectedArticleCategories("incomingCategories"):[];
-        if(!categories.length){ if(typeof toast==="function") toast("Selecciona al menos una categoría"); refreshIncomingMissing(); $("incomingCategoriesWrap")?.scrollIntoView({behavior:"smooth",block:"center"}); return; }
-        const art=await window.createIncomingArticle({name, price, purchase_price:unitCost, photoDataUrl:incomingPhotoDataUrl, stock: pending?0:qty, categories});
-        pushPending(art, qty, unitCost, date, time, pending);
+        const newArt=await window.createIncomingArticle({name, price, purchase_price:unitCost, photoDataUrl:incomingPhotoDataUrl, stock: pending?0:qty, categories});
+        pushPending(newArt, qty, unitCost, date, time, pending);
       } else {
-        const pending=!!$("incomingPending")?.checked;
-        const id=$("incomingArticle")?.value||"";
-        const art=(Array.isArray(window.articles)?window.articles:[]).find(a=>String(a.id)===String(id));
-        const unitCost=Number($("incomingExistCost")?.value);
-        if(!art){ if(typeof toast==="function") toast("Elige un artículo"); markMissing($("incomingArticlePicker"), true); $("incomingArticlePicker")?.scrollIntoView({behavior:"smooth",block:"center"}); return; }
-        if(!Number.isFinite(unitCost)||unitCost<0){ if(typeof toast==="function") toast("Costo inválido"); markMissing($("incomingExistCost"), true); $("incomingExistCost")?.focus(); return; }
         if(!pending){
           if(typeof window.applyReceivedStock!=="function") throw new Error("No se pudo actualizar el stock");
           await window.applyReceivedStock(art.id, qty, unitCost);
