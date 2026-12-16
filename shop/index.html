@@ -7699,10 +7699,11 @@
     if(ex) ex.hidden=mode!=="existing";
   }
   function markMissing(el, missing){ if(el) el.classList.toggle("field-missing", !!missing); }
+  let incomingSaveAttempted=false;
   function refreshIncomingMissing(){
-    markMissing($("incomingQty"), !String($("incomingQty")?.value||"").trim());
+    markMissing($("incomingQty"), incomingSaveAttempted && !String($("incomingQty")?.value||"").trim());
     const cats=typeof window.getSelectedArticleCategories==="function"?window.getSelectedArticleCategories("incomingCategories"):[];
-    markMissing($("incomingCategories"), ($("incomingMode")?.value||"new")==="new" && !cats.length);
+    markMissing($("incomingCategories"), incomingSaveAttempted && ($("incomingMode")?.value||"new")==="new" && !cats.length);
   }
   function fillIncomingPicker(){
     const picker=$("incomingArticlePicker");
@@ -7747,6 +7748,7 @@
     fillIncomingPicker();
     if(typeof window.renderArticleCategoryChecks==="function") window.renderArticleCategoryChecks([], "incomingCategories");
     ["incomingName","incomingPrice","incomingNewCost","incomingExistCost","incomingDate","incomingTime","incomingArticlePicker"].forEach(id=>markMissing($(id), false));
+    incomingSaveAttempted=false;
     refreshIncomingMissing();
     $("incomingOverlay")?.classList.add("open");
   }
@@ -7772,6 +7774,7 @@
   async function submitIncoming(e){
     e.preventDefault();
     if(typeof requireEdit==="function"&&!requireEdit()) return;
+    incomingSaveAttempted=true;
     const mode=$("incomingMode")?.value||"new";
     const qtyRaw=String($("incomingQty")?.value||"").trim();
     const qty=Math.floor(Number(qtyRaw));
